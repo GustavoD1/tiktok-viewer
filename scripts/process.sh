@@ -32,12 +32,20 @@ ls "$out/frames" | paste - "$work/times" | while read -r frame t; do
   tesseract "$out/frames/$frame" - -l eng+spa 2>/dev/null || true
 done > "$out/ocr.md"
 
-python3 - "$video" "$out/transcripcion.md" <<'PY'
+# El audio va decodificado por ffmpeg (16 kHz mono) porque el lector de faster-whisper (PyAV) se rompe entre versiones.
+ffmpeg -hide_banner -nostdin -loglevel error -i "$video" -vn -ac 1 -ar 16000 -f f32le "$work/audio.raw" || : > "$work/audio.raw"
+
+python3 - "$work/audio.raw" "$out/transcripcion.md" <<'PY'
 import sys
+import numpy
 from faster_whisper import WhisperModel
 
+audio = numpy.fromfile(sys.argv[1], dtype=numpy.float32)
+if audio.size == 0:
+    open(sys.argv[2], "w").write("(sin audio)\n")
+    sys.exit()
 segments, info = WhisperModel("large-v3-turbo", device="cpu", compute_type="int8").transcribe(
-    sys.argv[1], vad_filter=True)
+    audio, vad_filter=True)
 with open(sys.argv[2], "w") as f:
     f.write(f"Idioma: {info.language} ({info.language_probability:.0%})\n\n")
     for s in segments:
