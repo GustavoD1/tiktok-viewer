@@ -1,0 +1,132 @@
+name: Procesar TikTok
+
+on:
+  issues:
+    types: [opened, reopened]
+  schedule:
+    - cron: "0 6 * * *" # cada día reintenta los que fallaron, con yt-dlp recién instalado
+  workflow_dispatch: # lo mismo, a mano
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  elegir:
+    runs-on: ubuntu-latest
+    outputs:
+      issues: ${{ steps.elegir.outputs.issues }}
+    steps:
+      - id: elegir
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          EVENT: ${{ github.event_name }}
+          AUTHOR: ${{ github.event.issue.user.login }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          if [ "$EVENT" = issues ]; then
+            # Solo issues del dueño: si no, cualquiera lanzaría un job con acceso al repo privado.
+            if [ "$AUTHOR" = "$OWNER" ]; then echo "issues=[$NUMBER]"; else echo "issues=[]"; fi
+          else
+            echo "issues=$(gh issue list --state open --author "$OWNER" --label fallo --json number --jq '[.[].number]')"
+          fi >> "$GITHUB_OUTPUT"
+
+  procesar:
+    needs: elegir
+    if: needs.elegir.outputs.issues != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        issue: ${{ fromJSON(needs.elegir.outputs.issues) }}
+    concurrency: issue-${{ matrix.issue }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      N: ${{ matrix.issue }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Etiquetas
+        run: |
+          gh label create descargado --color 0e8a16 --description "Datos en el vault, falta el análisis" --force
+          gh label create fallo --color d73a4a --description "No se pudo descargar; se reintenta cada día" --force
+
+      - name: Enlace de la issue
+        id: enlace
+        run: |
+          # El cuerpo de la issue no se mete nunca en el shell: solo sale el enlace, filtrado por la regex.
+          url=$(gh issue view "$N" --json body --jq .body | grep -oE 'https://([a-z]+\.)?tiktok\.com/[A-Za-z0-9_@./?=&%-]+' | head -1 || true)
+          [ -n "$url" ] || { echo "::error::La issue #$N no tiene enlace de TikTok"; exit 1; }
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Herramientas
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg tesseract-ocr tesseract-ocr-spa
+          pip install -q -U "yt-dlp[default,curl-cffi]" faster-whisper
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-large-v3-turbo
+
+      - name: Descargar y extraer
+        env:
+          URL: ${{ steps.enlace.outputs.url }}
+        run: |
+          scripts/process.sh "$URL" out
+          gh issue view "$N" --json number,title,body,url,createdAt > out/issue.json
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.VAULT_REPO || format('{0}/claude-memoria', github.repository_owner) }}
+          token: ${{ secrets.VAULT_TOKEN }}
+          path: vault
+
+      - name: Guardar en el vault
+        id: guardar
+        run: |
+          id=$(jq -r .id out/info.json)
+          [[ $id =~ ^[A-Za-z0-9_-]+$ ]] || { echo "::error::id raro: $id"; exit 1; }
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          rm -rf "vault/tiktoks/_raw/$id"
+          mkdir -p "vault/tiktoks/_raw/$id"
+          cp -R out/. "vault/tiktoks/_raw/$id/"
+          cd vault
+          git config user.name "tiktok-viewer[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tiktoks
+          git diff --cached --quiet || git commit -qm "tiktok: $id (${{ github.repository }}#$N)"
+          # Varios vídeos a la vez escriben en el mismo repo: rebase y reintento.
+          for i in 1 2 3 4 5; do
+            git pull -q --rebase && git push -q && exit 0
+            sleep $((i * 5))
+          done
+          exit 1
+
+      - name: Avisar en la issue
+        env:
+          ID: ${{ steps.guardar.outputs.id }}
+        run: |
+          gh issue edit "$N" --add-label descargado --remove-label fallo
+          gh issue comment "$N" --body "Descargado en \`tiktoks/_raw/$ID/\`. Falta el análisis."
+
+      - name: Marcar fallo
+        if: failure()
+        env:
+          EVENT: ${{ github.event_name }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue edit "$N" --add-label fallo
+          # Solo se comenta el primer fallo; los reintentos diarios no llenan la issue de avisos.
+          if [ "$EVENT" = issues ]; then
+            gh issue comment "$N" --body "Ha fallado ($RUN). Se reintenta solo cada día; para reintentar ya, cierra y reabre la issue."
+          fi
