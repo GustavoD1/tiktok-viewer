@@ -14,7 +14,7 @@ Todo es gratis y corre en la nube: no hace falta tener el ordenador encendido.
    - `tesseract` lee el texto de cada fotograma.
 3. **Vault** → el resultado se sube a `tiktoks/_raw/<id>/` de un repo privado y la issue queda con la etiqueta `descargado`.
 4. **Análisis** → una tarea programada de Claude lee la transcripción, el texto y los fotogramas y escribe la nota (qué es, enlaces, si merece la pena probarlo), con `issue: <número>` en el frontmatter.
-5. **Cierre** → cada hora, [`mantenimiento.yml`](.github/workflows/mantenimiento.yml) busca en el vault las notas de las issues `descargado` y las cierra con la etiqueta `analizado`.
+5. **Cierre** → cada 10 minutos, [`mantenimiento.yml`](.github/workflows/mantenimiento.yml) busca en el vault las notas de las issues `descargado` y las cierra con la etiqueta `analizado`.
 
 Si la descarga falla, la issue se queda abierta con la etiqueta `fallo` y se reintenta sola cada día.
 

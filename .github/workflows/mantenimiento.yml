@@ -3,7 +3,7 @@ name: Mantenimiento
 # GitHub apaga este workflow tras 60 días sin actividad en el repo; procesar.yml lo reenciende con cada vídeo nuevo.
 on:
   schedule:
-    - cron: "17 * * * *" # cada hora cierra las issues que ya tienen nota en el vault
+    - cron: "*/10 * * * *" # cada 10 min cierra las issues que ya tienen nota en el vault
     - cron: "0 6 * * *" # cada día reintenta los que fallaron, con yt-dlp recién instalado
   workflow_dispatch: # las dos cosas, a mano
 
@@ -43,7 +43,7 @@ jobs:
           done
 
   reintentar:
-    if: github.event.schedule != '17 * * * *'
+    if: github.event.schedule != '*/10 * * * *'
     runs-on: ubuntu-latest
     steps:
       - env:
