@@ -77,7 +77,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg tesseract-ocr tesseract-ocr-spa
-          pip install -q -U "yt-dlp[default,curl-cffi]" faster-whisper
+          pip install -q -U "yt-dlp[default,curl-cffi]" gallery-dl faster-whisper
 
       - uses: actions/cache@v4
         with:

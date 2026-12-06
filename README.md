@@ -50,9 +50,9 @@ El vídeo no se guarda. Los datos van a un repo privado porque son contenido de 
 scripts/process.sh "https://www.tiktok.com/@usuario/video/123" salida/
 ```
 
-Necesita `yt-dlp` (con `curl-cffi`), `ffmpeg`, `tesseract` con inglés y español, `jq` y `pip install faster-whisper`.
+Necesita `yt-dlp` (con `curl-cffi`), `gallery-dl`, `ffmpeg`, `tesseract` con inglés y español, `jq` y `pip install faster-whisper`.
 
 ## Límites
 
 - Si TikTok bloquea las IPs de los runners de GitHub, la descarga falla hasta que `yt-dlp` lo resuelva; mientras, se puede procesar en local con el mismo script.
-- Las publicaciones de fotos (carrusel) aún no están soportadas.
+- Los carruseles de fotos los baja `gallery-dl` (las fotos van como fotogramas y no hay transcripción).
