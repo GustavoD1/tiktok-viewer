@@ -36,7 +36,9 @@ jobs:
             [ -n "$nota" ] || continue
             decision=$(grep -m1 '^decision:' "$nota" | cut -d: -f2 | tr -d ' ')
             gh issue comment "$n" --body "Analizado: \`${nota#vault/}\` ($decision)."
-            gh issue edit "$n" --add-label analizado --remove-label descargado
+            # Primero quitar "descargado": añadirlo con él puesto relanzaría el análisis (aviso issues.labeled).
+            gh issue edit "$n" --remove-label descargado
+            gh issue edit "$n" --add-label analizado
             gh issue close "$n"
           done
 
