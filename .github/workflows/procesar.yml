@@ -3,47 +3,16 @@ name: Procesar TikTok
 on:
   issues:
     types: [opened, reopened]
-  schedule:
-    - cron: "0 6 * * *" # cada día reintenta los que fallaron, con yt-dlp recién instalado
-    - cron: "17 * * * *" # cada hora cierra las issues que ya tienen nota en el vault
-  workflow_dispatch: # las dos cosas, a mano
+  workflow_dispatch: # reintenta las issues con "fallo" (lo lanza mantenimiento.yml cada día)
 
+# Sin cron a propósito: GitHub desactiva por inactividad los workflows con cron, y este tiene que funcionar siempre.
 permissions:
   issues: write
   contents: read
+  actions: write
 
 jobs:
-  cerrar:
-    if: github.event.schedule == '17 * * * *' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.VAULT_REPO || format('{0}/claude-memoria', github.repository_owner) }}
-          token: ${{ secrets.VAULT_TOKEN }}
-          path: vault
-          sparse-checkout: tiktoks/*.md # solo las notas, no los fotogramas
-          sparse-checkout-cone-mode: false
-      - name: Cerrar las analizadas
-        run: |
-          gh label create analizado --color 5319e7 --description "Ya tiene nota en el vault" --force
-          for n in $(gh issue list --state open --label descargado --json number --jq '.[].number'); do
-            # El análisis escribe "issue: <n>" en el frontmatter de la nota.
-            nota=$(grep -lx "issue: $n" vault/tiktoks/*.md 2>/dev/null | head -1 || true)
-            [ -n "$nota" ] || continue
-            decision=$(grep -m1 '^decision:' "$nota" | cut -d: -f2 | tr -d ' ')
-            gh issue comment "$n" --body "Analizado: \`${nota#vault/}\` ($decision)."
-            # Primero quitar "descargado": añadirlo con él puesto relanzaría el análisis (aviso issues.labeled).
-            gh issue edit "$n" --remove-label descargado
-            gh issue edit "$n" --add-label analizado
-            gh issue close "$n"
-          done
-
   elegir:
-    if: github.event.schedule != '17 * * * *'
     runs-on: ubuntu-latest
     outputs:
       issues: ${{ steps.elegir.outputs.issues }}
@@ -59,7 +28,13 @@ jobs:
         run: |
           if [ "$EVENT" = issues ]; then
             # Solo issues del dueño: si no, cualquiera lanzaría un job con acceso al repo privado.
-            if [ "$AUTHOR" = "$OWNER" ]; then echo "issues=[$NUMBER]"; else echo "issues=[]"; fi
+            if [ "$AUTHOR" = "$OWNER" ]; then
+              echo "issues=[$NUMBER]"
+              # Si mantenimiento.yml se apagó por 60 días sin actividad, el primer vídeo nuevo lo vuelve a encender.
+              gh workflow enable mantenimiento.yml >&2 || echo "::warning::No se pudo reactivar mantenimiento.yml" >&2
+            else
+              echo "issues=[]"
+            fi
           else
             echo "issues=$(gh issue list --state open --author "$OWNER" --label fallo --json number --jq '[.[].number]')"
           fi >> "$GITHUB_OUTPUT"
