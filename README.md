@@ -13,7 +13,8 @@ Todo es gratis y corre en la nube: no hace falta tener el ordenador encendido.
    - `ffmpeg` saca un fotograma en cada cambio de imagen (para no perder un repo que solo se enseña en pantalla).
    - `tesseract` lee el texto de cada fotograma.
 3. **Vault** → el resultado se sube a `tiktoks/_raw/<id>/` de un repo privado y la issue queda con la etiqueta `descargado`.
-4. **Análisis** → una tarea programada de Claude lee la transcripción, el texto y los fotogramas, escribe la nota (qué es, enlaces, si merece la pena probarlo) y cierra la issue.
+4. **Análisis** → una tarea programada de Claude lee la transcripción, el texto y los fotogramas y escribe la nota (qué es, enlaces, si merece la pena probarlo), con `issue: <número>` en el frontmatter.
+5. **Cierre** → cada hora, la Action busca en el vault las notas de las issues `descargado` y las cierra con la etiqueta `analizado`.
 
 Si la descarga falla, la issue se queda abierta con la etiqueta `fallo` y se reintenta sola cada día.
 
