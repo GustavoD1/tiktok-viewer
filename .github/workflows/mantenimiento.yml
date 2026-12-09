@@ -5,11 +5,12 @@ on:
   schedule:
     - cron: "*/10 * * * *" # cada 10 min cierra las issues que ya tienen nota en el vault
     - cron: "0 6 * * *" # cada día reintenta los que fallaron, con yt-dlp recién instalado
+    - cron: "0 7 * * 1" # los lunes escribe el resumen de la semana en el vault
   workflow_dispatch: # las dos cosas, a mano
 
 permissions:
   issues: write
-  contents: read
+  contents: read # el vault se escribe con VAULT_TOKEN, no con este token
   actions: write
 
 jobs:
@@ -42,8 +43,53 @@ jobs:
             gh issue close "$n"
           done
 
+  repos:
+    # Comprueba en la API de GitHub los repos que Claude apunta en las notas (la tarea en la nube no llega a la API)
+    # y, los lunes, escribe tiktoks/_semana.md. Todo con scripts del vault, sin Claude.
+    if: github.event.schedule != '0 6 * * *'
+    runs-on: ubuntu-latest
+    concurrency: vault-push
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.VAULT_REPO || format('{0}/claude-memoria', github.repository_owner) }}
+          token: ${{ secrets.VAULT_TOKEN }}
+          path: vault
+          sparse-checkout: |
+            tiktoks/*.md
+            tiktoks/_repos.json
+            herramientas/tiktoks.py
+          sparse-checkout-cone-mode: false
+      - name: Comprobar repos
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 vault/herramientas/tiktoks.py repos --dir vault/tiktoks
+      - name: Resumen de la semana
+        if: github.event.schedule == '0 7 * * 1' || github.event_name == 'workflow_dispatch'
+        run: python3 vault/herramientas/tiktoks.py semana --dir vault/tiktoks
+      - name: Subir al vault
+        working-directory: vault
+        run: |
+          git add -A tiktoks
+          git diff --cached --quiet && exit 0
+          git -c user.name=Gustavo -c user.email=158163450+GustavoD1@users.noreply.github.com commit -qm "tiktoks: repos comprobados y resumen"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && exit 0; sleep 5; done
+          exit 1
+      - name: Avisar del resumen
+        # Una issue cerrada con solo el enlace: GitHub avisa (correo o app) y el contenido sigue en el vault privado.
+        if: github.event.schedule == '0 7 * * 1' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VAULT: ${{ vars.VAULT_REPO || format('{0}/claude-memoria', github.repository_owner) }}
+        run: |
+          gh label create semana --color 0e8a16 --description "Aviso del resumen semanal" --force
+          url=$(gh issue create --label semana --title "Resumen semanal $(date +%F)" \
+            --body "@${{ github.repository_owner }} ya está el resumen: https://github.com/$VAULT/blob/main/tiktoks/_semana.md")
+          gh issue close "$url"
+
   reintentar:
-    if: github.event.schedule != '*/10 * * * *'
+    if: github.event.schedule == '0 6 * * *' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - env:
